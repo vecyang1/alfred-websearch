@@ -2,6 +2,13 @@
   <img src="assets/logo.svg" width="128" alt="alfred-websearch logo">
 </p>
 
+<p align="center">
+  <a href="https://github.com/vecyang1/alfred-websearch"><img src="https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github" alt="GitHub Repository"></a>
+  <a href="https://github.com/vecyang1/alfred-websearch/releases/latest"><img src="https://img.shields.io/github/v/release/vecyang1/alfred-websearch?style=for-the-badge" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.9+">
+</p>
+
 # alfred-websearch
 
 Manage Alfred 5 **custom Web Search** keywords from the CLI. Alfred has no
@@ -33,7 +40,7 @@ prompt and blocks until a human answers.
 Exit codes: `0` OK, `1` error, `2` refused (needs `--yes` / `--replace`, or
 ambiguous match).
 
-## Current machine: `jw`
+## Example: `jw` → JustWatch
 
 | Keyword | Name | URL |
 |---|---|---|
@@ -76,6 +83,19 @@ shortcut was left untouched.
 | `ALFRED_WEBSEARCH_RELOAD` | unset | `0` makes reload a no-op |
 | `ALFRED_WEBSEARCH_APP` | `Alfred 5` | app name passed to `open -a` |
 
+See [.env.example](.env.example) for the optional values; the CLI reads the
+shell environment directly and does not load `.env` files.
+
+## Getting started
+
+```bash
+git clone https://github.com/vecyang1/alfred-websearch.git
+cd alfred-websearch
+mkdir -p ~/.local/bin && ln -sf "$PWD/alfred_websearch.py" ~/.local/bin/alfred-websearch
+```
+
+Requires Python 3.9+ and macOS with Alfred 5 installed. Run `alfred-websearch --help`.
+
 ## Verify
 
 ```bash
@@ -94,8 +114,24 @@ temporary plist and never read or write the real Alfred store.
 - `test_alfred_websearch.py` — regression tests.
 - `CHANGELOG.md` — Keep a Changelog history.
 - `assets/logo.svg` — project mark.
-
-Install globally: `ln -sf "$PWD/alfred_websearch.py" ~/.local/bin/alfred-websearch`.
+- `.env.example` — optional environment-variable reference.
 
 Discovery: local capability card `alfred-websearch`; project index entry
 `a_coding-26-12-19-alfred-websearch-cd5ecbdc`.
+
+## Agent 接入与分布式共建
+
+> Agent接入后可自行推理, 也可以完善和提交回改进。
+
+`alfred-websearch --help` is the starting point; `list --json`, `get <keyword> --json`,
+and `doctor [keyword] --json` give machine-readable state and diagnostics from the
+same code path as the CLI. 外部 agent 可先读这些输出来判断 Alfred 的 store 路径、重复
+关键字和缺失占位符，不必让用户手工转述界面。
+
+发现边界情况、兼容问题或想扩展文档时，请修改 `alfred_websearch.py`，运行
+`python3 test_alfred_websearch.py`，然后向上游提交 PR。不要把真实的 Alfred
+`prefs.plist` 或备份上传到 issue。
+
+## License
+
+[MIT](LICENSE) © 2026 Vec

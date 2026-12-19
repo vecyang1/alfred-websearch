@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.2] — 2026-12-19
+
+### Added
+
+- MIT `LICENSE` and a license badge.
+- Public README getting-started steps, release badge, and the
+  `Agent 接入与分布式共建` contribution section.
+- `.env.example` documenting optional shell environment overrides.
+
+### Changed
+
+- README example section no longer describes the author's machine.
+
 ## [0.1.1] — 2026-12-19
 
 ### Added
