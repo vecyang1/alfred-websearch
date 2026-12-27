@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here.
 
+## [0.2.0] — 2026-12-28
+
+### Added
+
+- `shortcuts [--json]` command: decodes Alfred global hotkey, checks macOS
+  Spotlight (`#64` / `#65`) hotkey conflicts, lists custom/built-in web search
+  keywords, snippets, workflow keywords/hotkeys, and cross-surface keyword
+  collisions.
+- `export-backup <dest> [--dry-run] [--no-macos-plists] [--json]` command:
+  exports a deterministic, XML-normalized, secret-redacted backup snapshot
+  (preferences, snippets, resources, remote, workflows, sanitized macOS plists,
+  `shortcuts-inventory.json`, and timestamp-free `manifest.json`) with a
+  fail-closed secret scanner gate.
+- `ALFRED_WEBSEARCH_ROOT`, `ALFRED_MACOS_PREFS_DIR`, and
+  `ALFRED_SYMBOLIC_HOTKEYS_PLIST` environment overrides for offline testing.
+- Offline test coverage for `shortcuts`, Spotlight conflict detection, secret
+  redaction, volatile-key stripping, idempotent re-export, and fail-closed
+  leak abort.
+
 ## [0.1.2] — 2026-12-19
 
 ### Added

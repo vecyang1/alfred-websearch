@@ -30,6 +30,8 @@ alfred-websearch add kw '...{query}' --replace --reload
 alfred-websearch remove kw --yes --reload     # --yes is required
 alfred-websearch reload                       # restart Alfred after an edit
 alfred-websearch doctor [keyword] [--json]    # path, count, warnings, checks
+alfred-websearch shortcuts [--json]           # hotkeys, Spotlight conflicts, collisions
+alfred-websearch export-backup ./snapshot [--dry-run] [--no-macos-plists] [--json]
 ```
 
 `--reload` / `reload` uses `killall -TERM Alfred` then `open -a "Alfred 5"`.
@@ -79,6 +81,9 @@ shortcut was left untouched.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ALFRED_WEBSEARCH_PREFS` | resolved from `prefs.json` | override the plist path (tests) |
+| `ALFRED_WEBSEARCH_ROOT` | resolved from `prefs.json` | override `Alfred.alfredpreferences` root (tests) |
+| `ALFRED_MACOS_PREFS_DIR` | `~/Library/Preferences` | override macOS preferences folder (tests) |
+| `ALFRED_SYMBOLIC_HOTKEYS_PLIST` | `com.apple.symbolichotkeys.plist` | override Spotlight hotkey plist (tests) |
 | `ALFRED_WEBSEARCH_STATE_DIR` | `~/.alfred-websearch` | backup/log location |
 | `ALFRED_WEBSEARCH_RELOAD` | unset | `0` makes reload a no-op |
 | `ALFRED_WEBSEARCH_APP` | `Alfred 5` | app name passed to `open -a` |
@@ -104,9 +109,11 @@ alfred-websearch get jw --json
 alfred-websearch doctor jw --json
 ```
 
-`test_alfred_websearch.py` is stdlib-only (10 tests): list/get, add, replace,
-duplicate refusal, invalid input, remove, doctor, reload-disabled. Tests use a
-temporary plist and never read or write the real Alfred store.
+`test_alfred_websearch.py` is stdlib-only (13 tests): list/get, add, replace,
+duplicate refusal, invalid input, remove, doctor, reload-disabled, shortcuts
+decoding & Spotlight conflict detection, secret-redacted idempotent backup
+export, and fail-closed leak abort. Tests use temporary directories and never
+read or write the real Alfred store.
 
 ## Files
 
@@ -124,9 +131,10 @@ Discovery: local capability card `alfred-websearch`; project index entry
 > Agent接入后可自行推理, 也可以完善和提交回改进。
 
 `alfred-websearch --help` is the starting point; `list --json`, `get <keyword> --json`,
-and `doctor [keyword] --json` give machine-readable state and diagnostics from the
+`doctor [keyword] --json`, `shortcuts --json`, and `export-backup <dest> --dry-run --json`
+give machine-readable state, conflict diagnostics, and sanitized backup exports from the
 same code path as the CLI. 外部 agent 可先读这些输出来判断 Alfred 的 store 路径、重复
-关键字和缺失占位符，不必让用户手工转述界面。
+关键字、快捷键冲突和缺失占位符，不必让用户手工转述界面。
 
 发现边界情况、兼容问题或想扩展文档时，请修改 `alfred_websearch.py`，运行
 `python3 test_alfred_websearch.py`，然后向上游提交 PR。不要把真实的 Alfred

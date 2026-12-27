@@ -182,5 +182,199 @@ class AlfredWebsearchTests(unittest.TestCase):
         self.assertIn("skipped", r.stdout)
 
 
+class AlfredShortcutsAndBackupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.root = self.dir / "Alfred.alfredpreferences"
+        self.macos_prefs = self.dir / "macos-prefs"
+        self.macos_prefs.mkdir(parents=True)
+        self.dest = self.dir / "snapshot"
+        self.env = {
+            **os.environ,
+            aw.ROOT_ENV: str(self.root),
+            aw.MACOS_PREFS_ENV: str(self.macos_prefs),
+            "ALFRED_WEBSEARCH_RELOAD": "0",
+        }
+        # Remove PREFS_ENV if inherited so ROOT_ENV drives resolution.
+        self.env.pop(aw.PREFS_ENV, None)
+        self._build_fixture()
+
+    def _dump_plist(self, path: Path, data: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as fh:
+            plistlib.dump(data, fh, fmt=plistlib.FMT_BINARY)
+
+    def _build_fixture(self) -> None:
+        # Custom web search with keyword 'ex'
+        self._dump_plist(self.root / "preferences/features/websearch/prefs.plist", {
+            "customSites": {
+                "10000000-0000-0000-0000-000000000001": {
+                    "enabled": True, "keyword": "ex", "text": "Example",
+                    "url": "https://example.com/search?q={query}",
+                },
+            },
+        })
+        # Built-in websearch override using same keyword 'ex' (collision!)
+        self._dump_plist(self.root / "preferences/features/websearch/images/prefs.plist", {
+            "keyword": "ex",
+        })
+        # Global hotkey Cmd+Space (49, 1048576)
+        self._dump_plist(self.root / "preferences/local/deadbeef/hotkey/prefs.plist", {
+            "default": {"key": 49, "mod": 1048576, "string": " "},
+        })
+        # Leftover backup file that must be excluded
+        (self.root / "preferences/local/deadbeef/hotkey/prefs.plist.bak-20260101").write_text("stale", encoding="utf-8")
+        # Snippet
+        self._dump_plist(self.root / "snippets/Demo/info.plist", {
+            "snippetkeywordprefix": ";", "snippetkeywordsuffix": "",
+        })
+        (self.root / "snippets/Demo/hi.json").write_text(
+            json.dumps({"alfredsnippet": {"name": "Hi", "keyword": "hi", "snippet": "hello", "uid": "u1"}}),
+            encoding="utf-8",
+        )
+        # Resources & remote
+        res_dir = self.root / "resources"
+        res_dir.mkdir(parents=True)
+        (res_dir / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        self._dump_plist(self.root / "remote/pages/pages.data", {"pages": ["P1"]})
+        # Workflow with secrets in prefs.plist and bound hotkey + keyword
+        wf = self.root / "workflows/user.workflow.DEMO"
+        self._dump_plist(wf / "info.plist", {
+            "name": "Demo Workflow",
+            "bundleid": "com.example.demo",
+            "variables": {"endpoint": "https://api.example.com", "service_token": "tok_abc123456"},
+            "userconfigurationconfig": [
+                {"variable": "search_keyword", "config": {"default": "dm"}},
+                {"variable": "api_key", "config": {"default": ""}},
+            ],
+            "objects": [
+                {"type": "alfred.workflow.input.keyword", "config": {"keyword": "{var:search_keyword}"}},
+                {"type": "alfred.workflow.trigger.hotkey", "config": {"hotkey": 46, "hotmod": 1048576 | 524288, "hotstring": "M", "action": 0}},
+                {"type": "alfred.workflow.trigger.hotkey", "config": {"action": 0}},
+            ],
+        })
+        # Synthetic placeholder secrets (not real credentials)
+        self._dump_plist(wf / "prefs.plist", {
+            "openai_api_key": "sk-proj-" + "A" * 32,
+            "api_key": "tiny_" + "B" * 24,
+            "APP_ID": "0123456789abcdef0123456789abcdef",
+            "gpt_model": "gpt-4o",
+            "search_keyword": "dm",
+        })
+        (wf / "__pycache__").mkdir()
+        (wf / "__pycache__/junk.pyc").write_bytes(b"\x00")
+        (wf / "run.log").write_text("log", encoding="utf-8")
+        # Excluded sensitive/volatile directories outside Alfred.alfredpreferences
+        # (and nested mocks if present)
+        for bad in ("Workflow Data", "Databases"):
+            (self.root / bad).mkdir(parents=True)
+            (self.root / bad / "secret.json").write_text("skip", encoding="utf-8")
+        (self.root / "powerpack.TEST.dat").write_bytes(b"license")
+        # macOS plists
+        self._dump_plist(self.macos_prefs / "com.runningwithcrayons.Alfred.plist", {
+            "lastBuildNumber": 2290, "skipOnboardingV5": True,
+        })
+        self._dump_plist(self.macos_prefs / "com.runningwithcrayons.Alfred-Preferences.plist", {
+            "themeEditorBackground": "Demo.heic",
+            "NSOSPLastRootDirectory": b"bookmark",
+            "NSWindow Frame alfredprefswindow": "0 0 800 600",
+            "lastFeatureTS": 12345,
+        })
+        self._dump_plist(self.macos_prefs / "com.apple.symbolichotkeys.plist", {
+            "AppleSymbolicHotKeys": {
+                "64": {"enabled": True, "value": {"parameters": [32, 49, 524288]}},  # Option+Space
+                "65": {"enabled": False, "value": {"parameters": [32, 49, 1572864]}},
+            },
+        })
+
+    def run_cli(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(SCRIPT), *args],
+                              capture_output=True, text=True, env=self.env)
+
+    def test_shortcuts_decodes_hotkeys_and_collisions(self) -> None:
+        r = self.run_cli("shortcuts", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        inv = json.loads(r.stdout)
+        self.assertEqual(inv["global_hotkey"], "⌘Space")
+        self.assertEqual(inv["spotlight"]["64"]["shortcut"], "⌥Space")
+        self.assertFalse(inv["spotlight_conflict"])
+        self.assertEqual(inv["counts"]["custom_websearches"], 1)
+        self.assertEqual(inv["counts"]["snippets"], 1)
+        self.assertEqual(inv["snippets"][0]["keyword"], ";hi")
+        self.assertEqual(inv["counts"]["workflow_bound_hotkeys"], 1)
+        self.assertEqual(inv["bound_hotkeys"][0]["shortcut"], "⌥⌘M")
+        self.assertEqual(inv["counts"]["workflow_unbound_hotkey_triggers"], 1)
+        self.assertEqual(inv["counts"]["collisions"], 1)
+        self.assertEqual(inv["collisions"][0]["keyword"], "ex")
+        self.assertEqual(inv["workflows"][0]["keywords"], ["dm"])
+
+        # Flip Spotlight #64 to Cmd+Space and confirm conflict detected
+        self._dump_plist(self.macos_prefs / "com.apple.symbolichotkeys.plist", {
+            "AppleSymbolicHotKeys": {
+                "64": {"enabled": True, "value": {"parameters": [32, 49, 1048576]}},
+            },
+        })
+        conflict = json.loads(self.run_cli("shortcuts", "--json").stdout)
+        self.assertTrue(conflict["spotlight_conflict"])
+
+    def test_export_backup_redacts_secrets_excludes_junk_and_is_idempotent(self) -> None:
+        # Dry run must not create destination
+        dry = self.run_cli("export-backup", str(self.dest), "--dry-run", "--json")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertFalse(self.dest.exists())
+        self.assertTrue(json.loads(dry.stdout)["dry_run"])
+
+        # Real export
+        r1 = self.run_cli("export-backup", str(self.dest), "--json")
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        mf1 = json.loads(r1.stdout)
+        self.assertTrue(mf1["ok"])
+        self.assertEqual(mf1["alfred_last_build_number"], 2290)
+        self.assertEqual(mf1["redacted_secrets_count"], 4)
+
+        # Excluded artifacts must not appear
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/Workflow Data").exists())
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/Databases").exists())
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/powerpack.TEST.dat").exists())
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/preferences/local/deadbeef/hotkey/prefs.plist.bak-20260101").exists())
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/workflows/user.workflow.DEMO/__pycache__").exists())
+        self.assertFalse((self.dest / "Alfred.alfredpreferences/workflows/user.workflow.DEMO/run.log").exists())
+
+        # Secret fields redacted, non-secret fields preserved
+        wf_prefs = plistlib.loads((self.dest / "Alfred.alfredpreferences/workflows/user.workflow.DEMO/prefs.plist").read_bytes())
+        self.assertEqual(wf_prefs["openai_api_key"], aw.REDACTED_SENTINEL)
+        self.assertEqual(wf_prefs["api_key"], aw.REDACTED_SENTINEL)
+        self.assertEqual(wf_prefs["APP_ID"], aw.REDACTED_SENTINEL)
+        self.assertEqual(wf_prefs["gpt_model"], "gpt-4o")
+        self.assertEqual(wf_prefs["search_keyword"], "dm")
+        wf_info = plistlib.loads((self.dest / "Alfred.alfredpreferences/workflows/user.workflow.DEMO/info.plist").read_bytes())
+        self.assertEqual(wf_info["variables"]["service_token"], aw.REDACTED_SENTINEL)
+        self.assertEqual(wf_info["variables"]["endpoint"], "https://api.example.com")
+
+        # Volatile macOS UI keys stripped
+        mp = plistlib.loads((self.dest / "macos-plists/com.runningwithcrayons.Alfred-Preferences.plist").read_bytes())
+        self.assertEqual(mp["themeEditorBackground"], "Demo.heic")
+        self.assertNotIn("NSOSPLastRootDirectory", mp)
+        self.assertNotIn("NSWindow Frame alfredprefswindow", mp)
+        self.assertNotIn("lastFeatureTS", mp)
+
+        # Idempotent re-export produces identical manifest bytes
+        manifest_before = (self.dest / "manifest.json").read_bytes()
+        r2 = self.run_cli("export-backup", str(self.dest), "--json")
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual((self.dest / "manifest.json").read_bytes(), manifest_before)
+
+    def test_export_backup_fails_closed_on_unredacted_script_secret(self) -> None:
+        wf = self.root / "workflows/user.workflow.DEMO"
+        (wf / "helper.py").write_text('TOKEN = "sk-proj-' + "Z" * 30 + '"\n', encoding="utf-8")
+        r = self.run_cli("export-backup", str(self.dest), "--json")
+        self.assertEqual(r.returncode, 1)
+        payload = json.loads(r.stdout)
+        self.assertEqual(payload["error"], "unredacted_secrets_detected")
+        self.assertFalse(self.dest.exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
